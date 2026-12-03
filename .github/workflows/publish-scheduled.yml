@@ -1,0 +1,29 @@
+# Free scheduler: calls the app's cron endpoint so scheduled posts go out.
+# Setup: Repo → Settings → Secrets and variables → Actions:
+#   APP_URL     = https://your-deployment.vercel.app
+#   CRON_SECRET = same value as the app's CRON_SECRET
+# GitHub cron is best-effort (runs can be delayed a few minutes).
+# Public repos: unlimited free minutes. Private repos: 2,000 free minutes/month,
+# so keep the interval at 30 minutes or use cron-job.org (free, every minute) instead.
+name: Publish scheduled posts
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger publisher
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "APP_URL / CRON_SECRET secrets not set; skipping."; exit 0
+          fi
+          curl --fail-with-body -sS -X POST "$APP_URL/api/cron/publish" \
+            -H "Authorization: Bearer $CRON_SECRET"
