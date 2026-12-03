@@ -14,7 +14,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/oauth/[platform]
   }
   const state = randomToken(24);
   const { verifier, challenge } = pkcePair();
-  (await cookies()).set(`oauth_${platform}`, JSON.stringify({ state, verifier }), {
+  (await cookies()).set(`oauth_${platform}`, JSON.stringify({ state, verifier, uid: user.id }), {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",

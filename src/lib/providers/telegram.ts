@@ -1,10 +1,12 @@
 import { ProviderError, type ConnectedAccount, type Provider } from "./types";
 
 async function call<T>(token: string, method: string, body: object): Promise<T> {
+  if (!/^\d{5,15}:[A-Za-z0-9_-]{30,50}$/.test(token)) throw new ProviderError("That doesn't look like a bot token");
   const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(20_000),
   });
   const json = await res.json().catch(() => ({}));
   if (!json.ok) throw new ProviderError(json.description || `Telegram ${method} failed`, res.status);
@@ -23,8 +25,8 @@ export async function connectTelegram(
   return {
     accountId: String(chat.id),
     chatId: String(chat.id),
-    displayName: chat.title || chat.username || chat.first_name || String(chat.id),
-    profileUrl: chat.username ? `https://t.me/${chat.username}` : undefined,
+    displayName: String(chat.title || chat.username || chat.first_name || chat.id).slice(0, 200),
+    profileUrl: chat.username ? `https://t.me/${encodeURIComponent(chat.username)}` : undefined,
   };
 }
 
@@ -37,7 +39,7 @@ export const telegram: Provider = {
     );
     return {
       externalId: String(msg.message_id),
-      url: msg.chat.username ? `https://t.me/${msg.chat.username}/${msg.message_id}` : undefined,
+      url: msg.chat.username ? `https://t.me/${encodeURIComponent(msg.chat.username)}/${msg.message_id}` : undefined,
     };
   },
 };

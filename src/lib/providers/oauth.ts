@@ -1,9 +1,12 @@
 // OAuth 2.0 platforms: LinkedIn and X. Both use free developer apps.
 import { createHash } from "node:crypto";
 import { randomToken } from "../crypto";
+import { safeHttpUrl } from "../security/urls";
 import { readError, type ConnectedAccount, type Provider, type TokenSet } from "./types";
 
 export type OAuthPlatform = "linkedin" | "x";
+
+const tfetch = (url: string, init: RequestInit = {}) => fetch(url, { ...init, signal: AbortSignal.timeout(20_000) });
 
 export function appUrl() {
   return (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
@@ -77,7 +80,7 @@ async function tokenRequest(p: OAuthPlatform, params: Record<string, string>): P
     body.set("client_id", c.id);
     body.set("client_secret", c.secret);
   }
-  const res = await fetch(url, { method: "POST", headers, body });
+  const res = await tfetch(url, { method: "POST", headers, body });
   if (!res.ok) throw await readError(res);
   return toTokenSet(await res.json());
 }
@@ -94,25 +97,25 @@ export function exchangeCode(p: OAuthPlatform, code: string, verifier: string) {
 export async function fetchProfile(p: OAuthPlatform, accessToken: string): Promise<ConnectedAccount> {
   const auth = { authorization: `Bearer ${accessToken}` };
   if (p === "linkedin") {
-    const res = await fetch("https://api.linkedin.com/v2/userinfo", { headers: auth });
+    const res = await tfetch("https://api.linkedin.com/v2/userinfo", { headers: auth });
     if (!res.ok) throw await readError(res);
     const u = await res.json();
-    return { accountId: u.sub, displayName: u.name, avatarUrl: u.picture ?? null };
+    return { accountId: String(u.sub), displayName: String(u.name ?? "LinkedIn member").slice(0, 200), avatarUrl: safeHttpUrl(u.picture) };
   }
-  const res = await fetch("https://api.x.com/2/users/me?user.fields=profile_image_url", { headers: auth });
+  const res = await tfetch("https://api.x.com/2/users/me?user.fields=profile_image_url", { headers: auth });
   if (!res.ok) throw await readError(res);
   const { data } = await res.json();
   return {
     accountId: data.id,
-    displayName: `${data.name} (@${data.username})`,
-    avatarUrl: data.profile_image_url ?? null,
-    profileUrl: `https://x.com/${data.username}`,
+    displayName: `${data.name} (@${data.username})`.slice(0, 200),
+    avatarUrl: safeHttpUrl(data.profile_image_url),
+    profileUrl: `https://x.com/${encodeURIComponent(data.username)}`,
   };
 }
 
 export const linkedin: Provider = {
   async publish(channel, text) {
-    const res = await fetch("https://api.linkedin.com/v2/ugcPosts", {
+    const res = await tfetch("https://api.linkedin.com/v2/ugcPosts", {
       method: "POST",
       headers: {
         authorization: `Bearer ${channel.accessToken}`,
@@ -133,7 +136,7 @@ export const linkedin: Provider = {
     });
     if (!res.ok) throw await readError(res);
     const urn = res.headers.get("x-restli-id") || (await res.json().catch(() => ({}))).id || "";
-    return { externalId: urn, url: urn ? `https://www.linkedin.com/feed/update/${urn}/` : undefined };
+    return { externalId: urn, url: urn ? `https://www.linkedin.com/feed/update/${encodeURIComponent(urn)}/` : undefined };
   },
   async refresh(channel) {
     if (!channel.refreshToken) throw new Error("LinkedIn token expired; reconnect the channel");
@@ -143,7 +146,7 @@ export const linkedin: Provider = {
 
 export const x: Provider = {
   async publish(channel, text) {
-    const res = await fetch("https://api.x.com/2/tweets", {
+    const res = await tfetch("https://api.x.com/2/tweets", {
       method: "POST",
       headers: { authorization: `Bearer ${channel.accessToken}`, "content-type": "application/json" },
       body: JSON.stringify({ text }),
@@ -151,7 +154,7 @@ export const x: Provider = {
     if (!res.ok) throw await readError(res);
     const { data } = await res.json();
     const base = channel.meta.profileUrl || "https://x.com/i/web";
-    return { externalId: data.id, url: `${base}/status/${data.id}` };
+    return { externalId: String(data.id), url: `${base}/status/${encodeURIComponent(data.id)}` };
   },
   async refresh(channel) {
     if (!channel.refreshToken) throw new Error("X token expired; reconnect the channel");

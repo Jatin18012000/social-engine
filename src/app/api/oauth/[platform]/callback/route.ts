@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { db, schema } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
 import { encrypt } from "@/lib/crypto";
+import { logSecurityEvent } from "@/lib/security/events";
 import { exchangeCode, fetchProfile, type OAuthPlatform } from "@/lib/providers/oauth";
 
 export async function GET(req: Request, ctx: RouteContext<"/api/oauth/[platform]/callback">) {
@@ -20,12 +21,14 @@ export async function GET(req: Request, ctx: RouteContext<"/api/oauth/[platform]
   jar.delete({ name: `oauth_${p}`, path: "/api/oauth" });
   if (url.searchParams.get("error")) return back(`error=${encodeURIComponent(url.searchParams.get("error")!)}`);
 
-  let saved: { state: string; verifier: string } | null = null;
+  let saved: { state: string; verifier: string; uid: string } | null = null;
   try {
     saved = raw ? JSON.parse(raw) : null;
   } catch {}
   const code = url.searchParams.get("code");
-  if (!saved || !code || saved.state !== url.searchParams.get("state")) return back("error=invalid-state");
+  if (!saved || !code || saved.uid !== user.id || saved.state !== url.searchParams.get("state")) {
+    return back("error=invalid-state");
+  }
 
   try {
     const tokens = await exchangeCode(p, code, saved.verifier);
@@ -46,9 +49,10 @@ export async function GET(req: Request, ctx: RouteContext<"/api/oauth/[platform]
         target: [schema.channels.userId, schema.channels.platform, schema.channels.accountId],
         set: values,
       });
+    await logSecurityEvent(user.id, "channel_connected");
     return back(`connected=${p}`);
   } catch (err) {
     console.error(`${p} oauth failed`, err);
-    return back(`error=${encodeURIComponent(err instanceof Error ? err.message.slice(0, 200) : "oauth-failed")}`);
+    return back("error=oauth-failed");
   }
 }

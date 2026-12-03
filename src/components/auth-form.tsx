@@ -34,14 +34,14 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
           <input className="input" id="email" name="email" type="email" required autoComplete="email" />
         </div>
         <div>
-          <label className="label" htmlFor="password">Password</label>
+          <label className="label" htmlFor="password">{mode === "signup" ? "Password (12+ characters)" : "Password"}</label>
           <input
             className="input"
             id="password"
             name="password"
             type="password"
             required
-            minLength={mode === "signup" ? 8 : undefined}
+            minLength={mode === "signup" ? 12 : undefined}
             autoComplete={mode === "login" ? "current-password" : "new-password"}
           />
         </div>

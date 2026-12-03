@@ -7,6 +7,7 @@ import { Avatar, EmptyState, PageHeader, PlatformIcon } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { PLATFORMS } from "@/lib/platforms";
 import { isOAuthConfigured } from "@/lib/providers/oauth";
+import { safeHttpUrl } from "@/lib/security/urls";
 
 export const metadata = { title: "Channels" };
 
@@ -26,7 +27,9 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/channel
         <p className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
           {error.endsWith("-not-configured")
             ? `${PLATFORMS[error.replace("-not-configured", "") as "x"]?.name ?? "This platform"} isn't configured. Add its client ID and secret to your environment variables.`
-            : `Connection failed: ${error}`}
+            : error === "invalid-state"
+              ? "Connection failed: the sign-in link expired or was started from another session. Try again."
+              : "Connection failed. Try again."}
         </p>
       )}
       {typeof connected === "string" && (
@@ -60,8 +63,8 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/channel
                   <p className="mt-3 rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-800">Token expired. Reconnect.</p>
                 )}
                 <div className="mt-4 flex items-center justify-between">
-                  {c.meta.profileUrl ? (
-                    <a href={c.meta.profileUrl} target="_blank" rel="noreferrer" className="text-xs text-indigo-600 hover:underline">
+                  {safeHttpUrl(c.meta.profileUrl) ? (
+                    <a href={safeHttpUrl(c.meta.profileUrl)!} target="_blank" rel="noopener noreferrer" className="text-xs text-indigo-600 hover:underline">
                       Open profile ↗
                     </a>
                   ) : <span />}

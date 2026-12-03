@@ -1,11 +1,18 @@
+import { publicFetch } from "../security/safe-fetch";
+import { safeHttpUrl } from "../security/urls";
 import { readError, type ConnectedAccount, type Provider } from "./types";
 
 const DEFAULT_PDS = "https://bsky.social";
 
+/** The default PDS is trusted; a user-supplied one goes through the SSRF-safe fetch. */
+function pdsFetch(pds: string, url: string, init?: RequestInit) {
+  return pds === DEFAULT_PDS ? fetch(url, { ...init, signal: AbortSignal.timeout(20_000) }) : publicFetch(url, init);
+}
+
 type Session = { did: string; handle: string; accessJwt: string };
 
 async function createSession(pds: string, identifier: string, password: string): Promise<Session> {
-  const res = await fetch(`${pds}/xrpc/com.atproto.server.createSession`, {
+  const res = await pdsFetch(pds, `${pds}/xrpc/com.atproto.server.createSession`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ identifier, password }),
@@ -22,21 +29,22 @@ export async function connectBluesky(
   const session = await createSession(pds, identifier, appPassword);
   let displayName = session.handle;
   let avatarUrl: string | null = null;
-  const prof = await fetch(
+  const prof = await pdsFetch(
+    pds,
     `${pds}/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(session.did)}`,
     { headers: { authorization: `Bearer ${session.accessJwt}` } },
   );
   if (prof.ok) {
     const p = await prof.json();
-    displayName = p.displayName || p.handle;
-    avatarUrl = p.avatar ?? null;
+    displayName = String(p.displayName || p.handle).slice(0, 200);
+    avatarUrl = safeHttpUrl(p.avatar);
   }
   return {
     accountId: session.did,
     displayName,
     avatarUrl,
     identifier: session.handle,
-    profileUrl: `https://bsky.app/profile/${session.handle}`,
+    profileUrl: `https://bsky.app/profile/${encodeURIComponent(session.handle)}`,
   };
 }
 
@@ -68,7 +76,7 @@ export const bluesky: Provider = {
     const pds = channel.meta.instanceUrl || DEFAULT_PDS;
     const session = await createSession(pds, channel.meta.identifier || channel.accountId, channel.accessToken);
     const facets = buildFacets(text);
-    const res = await fetch(`${pds}/xrpc/com.atproto.repo.createRecord`, {
+    const res = await pdsFetch(pds, `${pds}/xrpc/com.atproto.repo.createRecord`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${session.accessJwt}` },
       body: JSON.stringify({
@@ -85,6 +93,9 @@ export const bluesky: Provider = {
     if (!res.ok) throw await readError(res);
     const { uri } = (await res.json()) as { uri: string };
     const rkey = uri.split("/").pop();
-    return { externalId: uri, url: `https://bsky.app/profile/${session.handle}/post/${rkey}` };
+    return {
+      externalId: uri,
+      url: `https://bsky.app/profile/${encodeURIComponent(session.handle)}/post/${encodeURIComponent(rkey ?? "")}`,
+    };
   },
 };

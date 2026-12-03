@@ -7,6 +7,7 @@ import { ConfirmButton, LocalTime, SubmitButton } from "@/components/client";
 import { EmptyState, PageHeader, PlatformIcon, StatusBadge } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { loadTargets } from "@/lib/queries";
+import { safeHttpUrl } from "@/lib/security/urls";
 
 export const metadata = { title: "Posts" };
 
@@ -72,8 +73,8 @@ export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
                       <li key={t.id} className="flex flex-wrap items-center gap-2 text-xs">
                         <PlatformIcon platform={t.platform} size={16} />
                         <span className="font-medium text-zinc-700">{t.channelName}</span>
-                        {t.status === "published" && t.externalUrl ? (
-                          <a href={t.externalUrl} target="_blank" rel="noreferrer" className="text-indigo-600 hover:underline">
+                        {t.status === "published" && safeHttpUrl(t.externalUrl) ? (
+                          <a href={safeHttpUrl(t.externalUrl)!} target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">
                             View post ↗
                           </a>
                         ) : t.status === "failed" ? (

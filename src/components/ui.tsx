@@ -1,5 +1,6 @@
 import type { Platform, PostStatus } from "@/db/schema";
 import { PLATFORMS } from "@/lib/platforms";
+import { safeHttpUrl } from "@/lib/security/urls";
 
 const STATUS_STYLES: Record<PostStatus, string> = {
   draft: "bg-zinc-100 text-zinc-700",
@@ -31,10 +32,11 @@ export function PlatformIcon({ platform, size = 24 }: { platform: Platform; size
   );
 }
 
-export function Avatar({ src, name, size = 32 }: { src?: string | null; name: string; size?: number }) {
+export function Avatar({ src: rawSrc, name, size = 32 }: { src?: string | null; name: string; size?: number }) {
+  const src = safeHttpUrl(rawSrc);
   if (src) {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt="" width={size} height={size} className="rounded-full object-cover" style={{ width: size, height: size }} />;
+    return <img src={src} alt="" referrerPolicy="no-referrer" width={size} height={size} className="rounded-full object-cover" style={{ width: size, height: size }} />;
   }
   return (
     <span

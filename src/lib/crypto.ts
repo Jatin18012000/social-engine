@@ -1,11 +1,16 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 
-const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
+type ScryptOpts = { N: number; r: number; p: number; maxmem: number };
+const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, len: number, opts: ScryptOpts) => Promise<Buffer>;
+
+/** scrypt cost N=2^15, r=8, p=1 (~32 MiB per hash), within OWASP's recommended range. */
+const SCRYPT = { N: 1 << 15, r: 8, p: 1 };
+const scryptOpts = (N: number, r: number, p: number): ScryptOpts => ({ N, r, p, maxmem: 256 * N * r });
 
 export function appSecret(): string {
   const s = process.env.APP_SECRET;
-  if (!s || s.length < 16) throw new Error("APP_SECRET must be set (at least 16 characters).");
+  if (!s || s.length < 32) throw new Error("APP_SECRET must be set (at least 32 characters).");
   return s;
 }
 
@@ -30,16 +35,46 @@ export function decrypt(payload: string): string {
 
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
-  const hash = await scryptAsync(password, salt, 64);
-  return `scrypt$${salt.toString("base64")}$${hash.toString("base64")}`;
+  const { N, r, p } = SCRYPT;
+  const hash = await scryptAsync(password.normalize("NFKC"), salt, 64, scryptOpts(N, r, p));
+  return ["scrypt2", N, r, p, salt.toString("base64"), hash.toString("base64")].join("$");
+}
+
+let dummyHash: Promise<string> | null = null;
+/** Hash of a random password. Verifying against it costs the same time as a real check, hiding which emails exist. */
+export function dummyPasswordHash() {
+  dummyHash ??= hashPassword(randomBytes(16).toString("hex"));
+  return dummyHash;
 }
 
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
-  const [algo, saltB64, hashB64] = stored.split("$");
-  if (algo !== "scrypt" || !saltB64 || !hashB64) return false;
+  const parts = stored.split("$");
+  let N = 1 << 14;
+  let r = 8;
+  let p = 1;
+  let saltB64: string;
+  let hashB64: string;
+  if (parts[0] === "scrypt2" && parts.length === 6) {
+    [N, r, p] = parts.slice(1, 4).map(Number);
+    [saltB64, hashB64] = parts.slice(4);
+  } else if (parts[0] === "scrypt" && parts.length === 3) {
+    [saltB64, hashB64] = parts.slice(1); // legacy format (Node defaults)
+  } else {
+    return false;
+  }
   const expected = Buffer.from(hashB64, "base64");
-  const actual = await scryptAsync(password, Buffer.from(saltB64, "base64"), expected.length);
+  const actual = await scryptAsync(
+    password.normalize("NFKC"),
+    Buffer.from(saltB64, "base64"),
+    expected.length,
+    scryptOpts(N, r, p),
+  );
   return timingSafeEqual(expected, actual);
+}
+
+/** True when a stored hash uses weaker parameters than the current ones. */
+export function needsRehash(stored: string) {
+  return !stored.startsWith(["scrypt2", SCRYPT.N, SCRYPT.r, SCRYPT.p, ""].join("$"));
 }
 
 export function randomToken(bytes = 32): string {

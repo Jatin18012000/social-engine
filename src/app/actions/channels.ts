@@ -7,7 +7,10 @@ import type { ChannelMeta, Platform } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { encrypt } from "@/lib/crypto";
 import { connectBluesky } from "@/lib/providers/bluesky";
-import { connectMastodon, normalizeInstance } from "@/lib/providers/mastodon";
+import { connectMastodon } from "@/lib/providers/mastodon";
+import { logSecurityEvent } from "@/lib/security/events";
+import { consume, LIMITS } from "@/lib/security/rate-limit";
+import { normalizePublicServer } from "@/lib/security/safe-fetch";
 import { connectTelegram } from "@/lib/providers/telegram";
 import type { FormState } from "./auth";
 
@@ -37,10 +40,13 @@ async function saveChannel(
 export async function connectCredentials(_prev: FormState, form: FormData): Promise<FormState> {
   const user = await requireUser();
   const platform = String(form.get("platform"));
-  const f = (k: string) => String(form.get(k) ?? "").trim();
+  const f = (k: string) => String(form.get(k) ?? "").trim().slice(0, 500);
+  if (!(await consume(`external:${user.id}`, LIMITS.external))) {
+    return { error: "Too many requests. Wait a few minutes and try again." };
+  }
   try {
     if (platform === "bluesky") {
-      const pds = f("pds") ? normalizeInstance(f("pds")) : undefined;
+      const pds = f("pds") ? normalizePublicServer(f("pds")) : undefined;
       const acc = await connectBluesky(f("identifier").replace(/^@/, ""), f("password"), pds);
       await saveChannel(user.id, "bluesky", {
         ...acc,
@@ -48,7 +54,7 @@ export async function connectCredentials(_prev: FormState, form: FormData): Prom
         meta: { identifier: acc.identifier, instanceUrl: pds, profileUrl: acc.profileUrl },
       });
     } else if (platform === "mastodon") {
-      const instanceUrl = normalizeInstance(f("instance"));
+      const instanceUrl = normalizePublicServer(f("instance"));
       const acc = await connectMastodon(instanceUrl, f("token"));
       await saveChannel(user.id, "mastodon", {
         ...acc,
@@ -66,8 +72,11 @@ export async function connectCredentials(_prev: FormState, form: FormData): Prom
       return { error: "Unsupported platform" };
     }
   } catch (err) {
-    return { error: `Could not connect: ${err instanceof Error ? err.message : String(err)}` };
+    const e = err as Error & { cause?: Error };
+    const reason = e?.cause?.message ?? (err instanceof Error ? err.message : String(err));
+    return { error: `Could not connect: ${reason.slice(0, 300)}` };
   }
+  await logSecurityEvent(user.id, "channel_connected");
   revalidatePath("/channels");
   return { ok: "Connected" };
 }
@@ -77,5 +86,6 @@ export async function disconnectChannel(form: FormData) {
   await db
     .delete(schema.channels)
     .where(and(eq(schema.channels.id, String(form.get("id"))), eq(schema.channels.userId, user.id)));
+  await logSecurityEvent(user.id, "channel_disconnected");
   revalidatePath("/channels");
 }

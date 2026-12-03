@@ -5,7 +5,7 @@ export const maxDuration = 300;
 
 function authorized(req: Request) {
   const secret = process.env.CRON_SECRET;
-  if (!secret) return false;
+  if (!secret || secret.length < 32) return false; // refuse weak or missing secrets
   const header = req.headers.get("authorization") ?? "";
   const given = Buffer.from(header.replace(/^Bearer\s+/i, ""));
   const expected = Buffer.from(secret);

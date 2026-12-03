@@ -11,6 +11,7 @@ const NAV = [
   { href: "/calendar", label: "Calendar", icon: "M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2z" },
   { href: "/posts", label: "Posts", icon: "M4 6h16M4 12h16M4 18h10" },
   { href: "/channels", label: "Channels", icon: "M10 13a5 5 0 007 0l3-3a5 5 0 00-7-7l-1 1M14 11a5 5 0 00-7 0l-3 3a5 5 0 007 7l1-1" },
+  { href: "/settings", label: "Settings", icon: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" },
 ];
 
 async function UserCard() {

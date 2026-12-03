@@ -8,6 +8,7 @@ import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { countChars, PLATFORMS } from "@/lib/platforms";
 import { publishPost, setTargets } from "@/lib/publisher";
+import { consume, LIMITS } from "@/lib/security/rate-limit";
 import type { FormState } from "./auth";
 
 const { posts, channels } = schema;
@@ -35,6 +36,10 @@ export async function savePost(_prev: FormState, form: FormData): Promise<FormSt
   });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const { id, content, channelIds, intent } = parsed.data;
+  if (channelIds.length > 50) return { error: "Too many channels selected" };
+  if (intent === "now" && !(await consume(`external:${user.id}`, LIMITS.external))) {
+    return { error: "Too many publish requests. Wait a few minutes and try again." };
+  }
 
   const owned = channelIds.length
     ? await db
@@ -114,7 +119,9 @@ export async function unschedulePost(form: FormData) {
 
 export async function retryPost(form: FormData) {
   const post = await ownedPost(form);
-  if (post && (post.status === "failed" || post.status === "partial")) await publishPost(post.id);
+  if (post && (post.status === "failed" || post.status === "partial")) {
+    if (await consume(`external:${post.userId}`, LIMITS.external)) await publishPost(post.id);
+  }
   revalidateAll();
 }
 
