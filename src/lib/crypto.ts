@@ -8,9 +8,19 @@ const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, len: number,
 const SCRYPT = { N: 1 << 15, r: 8, p: 1 };
 const scryptOpts = (N: number, r: number, p: number): ScryptOpts => ({ N, r, p, maxmem: 256 * N * r });
 
+let warnedShortSecret = false;
+
+/**
+ * APP_SECRET encrypts stored tokens and signs tickets. Changing its minimum length must never lock
+ * an existing install out of its own data, so short-but-usable secrets only produce a warning.
+ */
 export function appSecret(): string {
   const s = process.env.APP_SECRET;
-  if (!s || s.length < 32) throw new Error("APP_SECRET must be set (at least 32 characters).");
+  if (!s || s.length < 16) throw new Error("APP_SECRET must be set (at least 32 random characters recommended).");
+  if (s.length < 32 && !warnedShortSecret) {
+    warnedShortSecret = true;
+    console.warn("[security] APP_SECRET is shorter than 32 characters. Generate a longer one with `openssl rand -base64 48`.");
+  }
   return s;
 }
 

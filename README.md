@@ -33,7 +33,9 @@ npm run db:migrate     # creates the tables
 npm run dev            # http://localhost:3000
 ```
 
-Generate secrets with `openssl rand -base64 48`. Don't change `APP_SECRET` once channels are connected, because their stored tokens are encrypted with it.
+Generate secrets with `openssl rand -base64 48`. `APP_SECRET` and `CRON_SECRET` must each be at least 32 characters; the cron endpoint refuses to run with a shorter secret. Don't change `APP_SECRET` once channels are connected, because their stored tokens are encrypted with it.
+
+If you self-host behind nginx, Caddy or Cloudflare, set `TRUST_PROXY_HEADERS=true` so rate limits can use the real client IP (Vercel is detected automatically). Only do this when the proxy overwrites `X-Forwarded-For`; otherwise anyone could fake their IP.
 
 ### Scheduled publishing
 

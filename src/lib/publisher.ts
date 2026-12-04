@@ -38,12 +38,25 @@ async function liveChannel(ch: Channel): Promise<LiveChannel> {
 
 export type PublishSummary = { postId: string; status: PostStatus; published: number; failed: number };
 
-/** Publish every not-yet-published target of a post. Safe to call again to retry failures. */
-export async function publishPost(postId: string): Promise<PublishSummary> {
-  const [post] = await db.select().from(posts).where(eq(posts.id, postId)).limit(1);
-  if (!post) throw new Error(`Post ${postId} not found`);
+/** Statuses from which a post may be (re)published. */
+const CLAIMABLE: PostStatus[] = ["draft", "scheduled", "failed", "partial"];
 
-  await db.update(posts).set({ status: "publishing", updatedAt: new Date() }).where(eq(posts.id, postId));
+/**
+ * Publish every not-yet-published target of a post. Safe to call again to retry failures.
+ * The post is claimed with a conditional update first, so two callers (e.g. "Retry" clicked twice,
+ * or a manual publish racing the scheduler) can never publish it concurrently. Returns null when
+ * someone else already holds the claim or the post is already published.
+ * Pass `alreadyClaimed` when the caller claimed it itself (claimDuePosts).
+ */
+export async function publishPost(postId: string, opts: { alreadyClaimed?: boolean } = {}): Promise<PublishSummary | null> {
+  const [post] = opts.alreadyClaimed
+    ? await db.select().from(posts).where(eq(posts.id, postId)).limit(1)
+    : await db
+        .update(posts)
+        .set({ status: "publishing", updatedAt: new Date() })
+        .where(and(eq(posts.id, postId), inArray(posts.status, CLAIMABLE)))
+        .returning();
+  if (!post) return null;
 
   const rows = await db
     .select({ target: postTargets, channel: channels })
@@ -119,7 +132,8 @@ export async function runDuePosts(limit = 20): Promise<PublishSummary[]> {
   const results: PublishSummary[] = [];
   for (const id of ids) {
     try {
-      results.push(await publishPost(id));
+      const r = await publishPost(id, { alreadyClaimed: true });
+      if (r) results.push(r);
     } catch (err) {
       console.error(`publish ${id} failed`, err);
       await db.update(posts).set({ status: "failed", updatedAt: new Date() }).where(eq(posts.id, id));

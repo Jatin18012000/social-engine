@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, notInArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -64,7 +64,8 @@ export async function savePost(_prev: FormState, form: FormData): Promise<FormSt
     if (scheduledAt.getTime() < Date.now() - 60_000) return { error: "That time is in the past" };
   }
 
-  const status = intent === "draft" ? "draft" : intent === "schedule" ? "scheduled" : "publishing";
+  // "Publish now" saves as a draft and then claims it through publishPost, so it can't race the scheduler.
+  const status = intent === "schedule" ? "scheduled" : "draft";
   let postId = id || "";
   if (postId) {
     const [existing] = await db
@@ -72,10 +73,13 @@ export async function savePost(_prev: FormState, form: FormData): Promise<FormSt
       .from(posts)
       .where(and(eq(posts.id, postId), eq(posts.userId, user.id)));
     if (!existing) return { error: "Post not found" };
-    if (existing.status === "published" || existing.status === "publishing") {
-      return { error: "Published posts can't be edited" };
-    }
-    await db.update(posts).set({ content, status, scheduledAt, updatedAt: new Date() }).where(eq(posts.id, postId));
+    // Conditional write: if the scheduler claimed the post since we read it, the edit is refused.
+    const updated = await db
+      .update(posts)
+      .set({ content, status, scheduledAt, updatedAt: new Date() })
+      .where(and(eq(posts.id, postId), eq(posts.userId, user.id), notInArray(posts.status, ["publishing", "published"])))
+      .returning({ id: posts.id });
+    if (updated.length === 0) return { error: "Published posts can't be edited" };
   } else {
     const [row] = await db
       .insert(posts)
@@ -88,6 +92,7 @@ export async function savePost(_prev: FormState, form: FormData): Promise<FormSt
   if (intent === "now") {
     const r = await publishPost(postId);
     revalidateAll();
+    if (!r) return { error: "This post is already being published." };
     if (r.status === "failed") return { error: "Publishing failed on every channel. See Posts for details." };
   }
   revalidateAll();
@@ -112,7 +117,10 @@ export async function deletePost(form: FormData) {
 export async function unschedulePost(form: FormData) {
   const post = await ownedPost(form);
   if (post?.status === "scheduled") {
-    await db.update(posts).set({ status: "draft", updatedAt: new Date() }).where(eq(posts.id, post.id));
+    await db
+      .update(posts)
+      .set({ status: "draft", updatedAt: new Date() })
+      .where(and(eq(posts.id, post.id), eq(posts.status, "scheduled")));
   }
   revalidateAll();
 }

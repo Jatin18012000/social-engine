@@ -30,6 +30,10 @@ export async function createSession(userId: string) {
     userId,
     ip,
     userAgent,
+    // Timestamps come from the app clock (not the DB default) so they compare consistently with
+    // passwordChangedAt, which is also set by the app. Prevents clock skew from killing fresh sessions.
+    createdAt: new Date(),
+    lastSeenAt: new Date(),
     expiresAt: new Date(Date.now() + SESSION_MAX_AGE * 1000),
   });
   (await cookies()).set(SESSION_COOKIE, token, { ...cookieOptions, maxAge: SESSION_MAX_AGE });
